@@ -3,6 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#D97706">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="HPP Dapur">
+    <link id="pwa-manifest-link" rel="manifest" href="">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon" href="">
     <title>Kalkulator HPP Dapur UMKM</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -94,6 +101,27 @@
         <main id="main-content" class="flex-1 px-4 pt-1 pb-safe space-y-3">
             <!-- Dynamic Content Rendered Here -->
         </main>
+
+        <!-- Floating Install App Banner (Appears automatically when PWA install is ready) -->
+        <div id="pwa-install-banner" class="hidden fixed bottom-20 left-4 right-4 sm:left-[calc(50%-13rem)] sm:right-[calc(50%-13rem)] z-40 bg-slate-900 text-white p-3.5 rounded-2xl shadow-2xl border border-slate-700/80 flex items-center justify-between gap-3 animate-slide-up">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+                    <i data-lucide="smartphone" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <p class="font-display font-bold text-xs text-white truncate">Install Aplikasi HPP Dapur</p>
+                    <p class="text-[11px] text-slate-300 truncate">Buka langsung dari layar utama HP</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="dismissInstallBanner()" class="p-2 text-slate-400 hover:text-white rounded-lg" title="Tutup">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+                <button onclick="triggerPWAInstall()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">
+                    Install
+                </button>
+            </div>
+        </div>
 
         <!-- Floating Action Button (FAB) for Primary Add Action -->
         <button id="fab-add" onclick="handleFabClick()"
@@ -543,6 +571,30 @@
                         <span>Import / Restore Data (.JSON)</span>
                         <input type="file" accept=".json" onchange="importDataJSON(event)" class="hidden">
                     </label>
+                </div>
+
+                <!-- Install / Download Aplikasi Section -->
+                <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Install & Download Aplikasi</p>
+                        <span id="pwa-status-badge" class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">PWA Ready</span>
+                    </div>
+
+                    <button id="btn-install-pwa-modal" onclick="triggerPWAInstall()" class="w-full py-3.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-98 text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-md shadow-amber-600/20 transition">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                        <span>Install ke Layar Utama HP (App)</span>
+                    </button>
+
+                    <button onclick="downloadStandaloneHTML()" class="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-98 text-slate-800 font-semibold text-xs flex items-center justify-center gap-2 transition">
+                        <i data-lucide="file-code-2" class="w-4 h-4 text-amber-600"></i>
+                        <span>Download File Aplikasi Offline (.HTML)</span>
+                    </button>
+
+                    <div id="pwa-manual-guide" class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 space-y-1.5 leading-relaxed">
+                        <p class="font-bold text-slate-800">Cara Pasang di HP (Jika tombol install belum muncul):</p>
+                        <p>• <strong>Android (Chrome):</strong> Buka via link HTTPS (mis. GitHub Pages), ketuk menu <strong>⋮ (Titik Tiga)</strong> → pilih <strong>Tambahkan ke Layar Utama / Install App</strong>.</p>
+                        <p>• <strong>iPhone (Safari):</strong> Ketuk ikon <strong>Share (Kotak Panah Atas)</strong> → pilih <strong>Add to Home Screen</strong>.</p>
+                    </div>
                 </div>
 
                 <div class="pt-3 border-t border-slate-100 space-y-2.5">
@@ -1953,8 +2005,207 @@
         window.addEventListener('DOMContentLoaded', () => {
             loadData();
             switchTab('menus');
+            initPWASupport();
             lucide.createIcons();
         });
+
+        // ==========================================
+        // 12. PWA MANIFEST, SERVICE WORKER & DOWNLOAD
+        // ==========================================
+        let deferredInstallPrompt = null;
+
+        function generateAppIconDataURL(size = 512) {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+
+                // Rounded Amber Background
+                const radius = size * 0.22;
+                ctx.fillStyle = '#D97706';
+                ctx.beginPath();
+                ctx.moveTo(radius, 0);
+                ctx.lineTo(size - radius, 0);
+                ctx.quadraticCurveTo(size, 0, size, radius);
+                ctx.lineTo(size, size - radius);
+                ctx.quadraticCurveTo(size, size, size - radius, size);
+                ctx.lineTo(radius, size);
+                ctx.quadraticCurveTo(0, size, 0, size - radius);
+                ctx.lineTo(0, radius);
+                ctx.quadraticCurveTo(0, 0, radius, 0);
+                ctx.closePath();
+                ctx.fill();
+
+                // Chef Hat Silhouette
+                ctx.fillStyle = '#FFFFFF';
+                const cx = size / 2;
+                const cy = size * 0.45;
+                const r = size * 0.16;
+
+                ctx.beginPath();
+                ctx.arc(cx - r * 0.85, cy, r * 0.72, 0, Math.PI * 2);
+                ctx.arc(cx + r * 0.85, cy, r * 0.72, 0, Math.PI * 2);
+                ctx.arc(cx, cy - r * 0.45, r * 0.88, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Hat Base Band
+                const bandW = size * 0.42;
+                const bandH = size * 0.15;
+                ctx.fillRect(cx - bandW / 2, cy + r * 0.45, bandW, bandH);
+
+                // Text Label "HPP"
+                ctx.fillStyle = '#FEF3C7';
+                ctx.font = `800 ${Math.round(size * 0.12)}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.fillText('HPP', cx, size * 0.84);
+
+                return canvas.toDataURL('image/png');
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function initPWASupport() {
+            const icon192 = generateAppIconDataURL(192);
+            const icon512 = generateAppIconDataURL(512);
+
+            if (icon192) {
+                const appleIcon = document.getElementById('apple-touch-icon-link');
+                if (appleIcon) appleIcon.href = icon192;
+            }
+
+            // Dynamic Web App Manifest via Blob URL
+            try {
+                const startUrl = window.location.protocol.startsWith('http')
+                    ? window.location.href.split('#')[0]
+                    : './';
+
+                const manifestObj = {
+                    name: 'Hitung HPP Dapur UMKM',
+                    short_name: 'HPP Dapur',
+                    description: 'Kalkulator HPP Makanan UMKM dengan Resep Bertingkat & Konversi Satuan Otomatis',
+                    start_url: startUrl,
+                    display: 'standalone',
+                    orientation: 'portrait',
+                    background_color: '#F8FAFC',
+                    theme_color: '#D97706',
+                    icons: [
+                        { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                        { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+                const manifestURL = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('pwa-manifest-link');
+                if (manifestLink) manifestLink.href = manifestURL;
+            } catch (e) {
+                console.warn('Manifest setup skipped:', e);
+            }
+
+            // Inline Service Worker Registration (works on HTTPS / localhost, safely ignored in sandboxed preview)
+            if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+                try {
+                    const swCode = `
+                        const CACHE_NAME = 'hpp-dapur-umkm-v1';
+                        self.addEventListener('install', (event) => {
+                            self.skipWaiting();
+                            event.waitUntil(
+                                caches.open(CACHE_NAME).then((cache) => {
+                                    return cache.addAll([self.registration.scope]).catch(() => {});
+                                })
+                            );
+                        });
+                        self.addEventListener('activate', (event) => {
+                            event.waitUntil(self.clients.claim());
+                        });
+                        self.addEventListener('fetch', (event) => {
+                            if (event.request.method !== 'GET') return;
+                            event.respondWith(
+                                fetch(event.request)
+                                    .then((response) => {
+                                        const resClone = response.clone();
+                                        caches.open(CACHE_NAME).then((cache) => {
+                                            cache.put(event.request, resClone).catch(() => {});
+                                        });
+                                        return response;
+                                    })
+                                    .catch(() => caches.match(event.request))
+                            );
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                } catch (e) {
+                    // Graceful fallback when sandboxed
+                }
+            }
+
+            // Listen for native Android/Desktop PWA install prompt
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+                const banner = document.getElementById('pwa-install-banner');
+                if (banner && !sessionStorage.getItem('pwa_banner_dismissed')) {
+                    banner.classList.remove('hidden');
+                    lucide.createIcons();
+                }
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                dismissInstallBanner();
+                const badge = document.getElementById('pwa-status-badge');
+                if (badge) badge.textContent = 'Terinstall';
+                showToast('Aplikasi berhasil terpasang di perangkat!');
+            });
+        }
+
+        function dismissInstallBanner() {
+            const banner = document.getElementById('pwa-install-banner');
+            if (banner) banner.classList.add('hidden');
+            sessionStorage.setItem('pwa_banner_dismissed', '1');
+        }
+
+        async function triggerPWAInstall() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                const { outcome } = await deferredInstallPrompt.userChoice;
+                if (outcome === 'accepted') {
+                    deferredInstallPrompt = null;
+                    dismissInstallBanner();
+                }
+            } else {
+                // Buka modal Data yang berisi panduan install Android & iOS + tombol download .html
+                openDataModal();
+                showToast('Ikuti panduan pasang di HP atau download file .HTML');
+            }
+        }
+
+        function downloadStandaloneHTML() {
+            try {
+                // Embed current appData into DEFAULT_DATA fallback so downloaded file carries latest recipes
+                let htmlSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+                const currentDataSerialized = JSON.stringify(appData);
+                const injectionScript = `<script>try{if(!localStorage.getItem('${STORAGE_KEY}')){localStorage.setItem('${STORAGE_KEY}',${JSON.stringify(currentDataSerialized)});}}catch(e){}<\/script>`;
+                htmlSource = htmlSource.replace('</head>', `${injectionScript}\n</head>`);
+
+                const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'hitung-hpp-dapur-umkm.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('File aplikasi (.html) berhasil diunduh!');
+            } catch (err) {
+                showToast('Gagal mengunduh file aplikasi');
+            }
+        }
     </script>
 </body>
 </html>
